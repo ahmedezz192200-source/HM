@@ -18,9 +18,9 @@ export default function ProductCard({ product, favorite, onFavorite }) {
   return <article className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-soft transition hover:-translate-y-0.5">
     <div className="relative">
       <Link to={`/products/${product.id}`} className="block aspect-square w-full bg-gray-50">
-        <ProductImage src={product.images[0]} alt={product.name} className="h-full w-full object-contain p-3" />
+        <ProductImage src={product.images?.[0]} alt={product.name} className="h-full w-full object-cover p-3" />
       </Link>
-      <button onClick={() => onFavorite(product.id)} aria-label="إضافة للمفضلة" className={`absolute left-3 top-3 rounded-full bg-white p-2 shadow ${favorite ? 'text-rose-500' : 'text-gray-500'}`}><Heart size={17} fill={favorite ? 'currentColor' : 'none'} /></button>
+      <button onClick={() => onFavorite(product.id)} aria-label="إضافة للمفضلة" className={`absolute left-3 top-3 rounded-full bg-white p-2 shadow ${favorite ? 'text-primary-dark' : 'text-gray-500'}`}><Heart size={17} fill={favorite ? 'currentColor' : 'none'} /></button>
       {isLowStock(product) && <span className="absolute right-3 top-3 rounded-full bg-amber-100 px-2.5 py-1 text-xs text-amber-800">{getStockLabel(product)}</span>}
       {isOutOfStock(product) && <span className="absolute right-3 top-3 rounded-full bg-gray-800 px-2.5 py-1 text-xs text-white">غير متوفر</span>}
     </div>

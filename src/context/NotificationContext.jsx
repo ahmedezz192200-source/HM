@@ -1,16 +1,36 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { useAuth } from './AuthContext'
+import api, { hasRemoteApi } from '../services/api'
 
 const NotificationContext = createContext(null)
-const readNotifications = () => JSON.parse(localStorage.getItem('nour_notifications') || '[]')
+const readNotifications = () => JSON.parse(localStorage.getItem('hm_notifications') || '[]')
 
 export function NotificationProvider({ children }) {
   const { user } = useAuth()
   const [storedNotifications, setStoredNotifications] = useState(readNotifications)
 
   useEffect(() => {
+    if (!hasRemoteApi || !user) return undefined
+    let active = true
+    const refresh = async () => {
+      try {
+        const { data } = await api.get('/notifications')
+        if (active) setStoredNotifications(data)
+      } catch (error) {
+        if (active) console.error('Unable to load notifications:', error)
+      }
+    }
+    refresh()
+    const intervalId = window.setInterval(refresh, 30_000)
+    return () => {
+      active = false
+      window.clearInterval(intervalId)
+    }
+  }, [user?.id, user?.role])
+
+  useEffect(() => {
     const syncNotifications = (event) => {
-      if (!event.key || event.key === 'nour_notifications') {
+      if (!hasRemoteApi && (!event.key || event.key === 'hm_notifications')) {
         setStoredNotifications(readNotifications())
       }
     }
@@ -18,7 +38,18 @@ export function NotificationProvider({ children }) {
     return () => window.removeEventListener('storage', syncNotifications)
   }, [])
 
-  const addNotification = (message, { audience = 'client', recipientId = user?.id } = {}) => {
+  const addNotification = async (message, { audience = 'client', recipientId = user?.id } = {}) => {
+    if (hasRemoteApi) {
+      try {
+        await api.post('/notifications', { message, audience, recipientId })
+        const { data } = await api.get('/notifications')
+        setStoredNotifications(data)
+      } catch (error) {
+        console.error('Unable to save notification:', error)
+        throw error
+      }
+      return
+    }
     const current = readNotifications()
     const notification = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -30,7 +61,7 @@ export function NotificationProvider({ children }) {
     }
     const next = [notification, ...current]
     setStoredNotifications(next)
-    localStorage.setItem('nour_notifications', JSON.stringify(next))
+    localStorage.setItem('hm_notifications', JSON.stringify(next))
   }
 
   const notifications = useMemo(() => {
@@ -47,13 +78,24 @@ export function NotificationProvider({ children }) {
     return []
   }, [storedNotifications, user?.id, user?.role])
 
-  const markRead = () => {
+  const markRead = async () => {
+    if (hasRemoteApi) {
+      try {
+        await api.patch('/notifications/read')
+        const { data } = await api.get('/notifications')
+        setStoredNotifications(data)
+      } catch (error) {
+        console.error('Unable to mark notifications as read:', error)
+        throw error
+      }
+      return
+    }
     const visibleIds = new Set(notifications.map((item) => item.id))
     const next = readNotifications().map((item) =>
       visibleIds.has(item.id) ? { ...item, read: true } : item
     )
     setStoredNotifications(next)
-    localStorage.setItem('nour_notifications', JSON.stringify(next))
+    localStorage.setItem('hm_notifications', JSON.stringify(next))
   }
 
   const value = useMemo(() => ({

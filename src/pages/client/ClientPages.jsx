@@ -7,7 +7,7 @@ import { usePricing } from '../../context/PricingContext'
 import { useAuth } from '../../context/AuthContext'
 import { formatCurrency } from '../../constants/tiers'
 import { mockOrders } from '../../data/mockOrders'
-import { mockApi } from '../../services/mockApi'
+import { mockApi, productQueryKey } from '../../services/mockApi'
 import { useNotifications } from '../../context/NotificationContext'
 import ProductCard from '../../components/shared/ProductCard'
 import ProductImage from '../../components/shared/ProductImage'
@@ -15,17 +15,17 @@ import toast from 'react-hot-toast'
 import logoUrl from '../../assets/Turquoise Circular AM Monogram.png'
 import { getStockLabel, isOutOfStock } from '../../utils/inventory'
 import { WHATSAPP_NUMBER } from '../../constants/contact'
+import api, { hasRemoteApi } from '../../services/api'
 
 const statuses = { pending:'قيد المراجعة', confirmed:'تم التأكيد', shipped:'تم الشحن', delivered:'تم التسليم', cancelled:'ملغي' }
 const getProducts = (seed = []) => {
-  const storedProducts = JSON.parse(localStorage.getItem('nour_products') || 'null')
+  if (hasRemoteApi) return seed
+  const storedProducts = JSON.parse(localStorage.getItem('hm_products') || 'null')
   return Array.isArray(storedProducts) ? storedProducts : (Array.isArray(seed) ? seed : [])
 }
 
 export function CartPage() {
-  const { items, updateQuantity, total } = useCart()
-  const { getPrice } = usePricing()
-  const products = getProducts()
+  const { items, updateQuantity, total, getItemPrice, pricingReady } = useCart()
   return <section><h1 className="mb-6 text-2xl font-extrabold">سلة المشتريات</h1>
     {!items.length ? <div className="rounded-2xl bg-white px-6 py-12 text-center shadow-soft sm:px-10">
       <span className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-primary/10 text-primary"><ShoppingBag size={30} /></span>
@@ -33,28 +33,65 @@ export function CartPage() {
       <p className="mx-auto mb-6 mt-2 max-w-md text-sm leading-6 text-gray-500">تصفح المنتجات وأضف احتياجاتك إلى السلة، وستظهر هنا لمراجعتها قبل إتمام الطلب.</p>
       <Link className="inline-flex items-center justify-center rounded-xl bg-primary px-6 py-3 font-bold text-white transition hover:bg-primary-dark" to="/">تصفح المنتجات</Link>
     </div>
-      : <div className="grid gap-5 lg:grid-cols-[1fr_320px]">                  <div className="space-y-3">{items.map((item) => <div key={item.id} className="flex items-center gap-3 rounded-2xl bg-white p-3 shadow-soft"><ProductImage src={item.images?.[0]} alt={item.name} className="h-20 w-20 rounded-xl object-cover" /><div className="min-w-0 flex-1"><h3 className="font-bold">{item.name}</h3><p className="text-sm text-gray-500">{formatCurrency(getPrice(products.find((product)=>product.id===item.id)||item))}</p></div><div className="flex items-center gap-2"><button onClick={() => updateQuantity(item.id,item.quantity-1)} className="rounded-lg border p-1"><Minus size={15}/></button><span>{item.quantity}</span><button onClick={() => updateQuantity(item.id,item.quantity+1)} className="rounded-lg border p-1"><Plus size={15}/></button></div><button onClick={() => updateQuantity(item.id,0)} aria-label="حذف المنتج" className="p-2 text-rose-500"><Trash2 size={18}/></button></div>)}</div>
-      <aside className="h-fit rounded-2xl bg-white p-5 shadow-soft"><h2 className="mb-4 font-bold">ملخص الطلب</h2><div className="flex justify-between text-sm"><span>الإجمالي</span><b>{formatCurrency(total)}</b></div><p className="mt-2 text-xs text-gray-500">لا توجد ضرائب أو حد أدنى للطلب.</p><Link to="/checkout" className="mt-5 block rounded-xl bg-primary p-3 text-center font-bold text-white hover:bg-primary-dark">متابعة إلى إتمام الطلب</Link></aside></div>}
+      : <div className="grid gap-5 lg:grid-cols-[1fr_320px]">                  <div className="space-y-3">{items.map((item) => <div key={item.id} className="flex items-center gap-3 rounded-2xl bg-white p-3 shadow-soft"><ProductImage src={item.images?.[0]} alt={item.name} className="h-20 w-20 rounded-xl object-cover" /><div className="min-w-0 flex-1"><h3 className="font-bold">{item.name}</h3><p className="text-sm text-gray-500">{getItemPrice(item)===null?'السعر غير متاح حالياً':formatCurrency(getItemPrice(item))}</p></div><div className="flex items-center gap-2"><button onClick={() => updateQuantity(item.id,item.quantity-1)} className="rounded-lg border p-1"><Minus size={15}/></button><span>{item.quantity}</span><button onClick={() => updateQuantity(item.id,item.quantity+1)} className="rounded-lg border p-1"><Plus size={15}/></button></div><button onClick={() => updateQuantity(item.id,0)} aria-label="حذف المنتج" className="p-2 text-rose-500"><Trash2 size={18}/></button></div>)}</div>
+      <aside className="h-fit rounded-2xl bg-white p-5 shadow-soft"><h2 className="mb-4 font-bold">ملخص الطلب</h2><div className="flex justify-between text-sm"><span>الإجمالي</span><b>{pricingReady?formatCurrency(total):'جارٍ التحقق من أسعار المنتجات'}</b></div><p className="mt-2 text-xs text-gray-500">لا توجد ضرائب أو حد أدنى للطلب.</p><Link aria-disabled={!pricingReady} to={pricingReady?'/checkout':'#'} onClick={event=>{if(!pricingReady)event.preventDefault()}} className={`mt-5 block rounded-xl p-3 text-center font-bold text-white ${pricingReady?'bg-primary hover:bg-primary-dark':'cursor-not-allowed bg-gray-300'}`}>متابعة إلى إتمام الطلب</Link></aside></div>}
   </section>
 }
 
 export function CheckoutPage() {
-  const { items, total, clear } = useCart()
+  const { items, total, clear, getItemPrice, pricingReady } = useCart()
+  const { user } = useAuth()
+  const [customerName, setCustomerName] = useState(user?.name || '')
+  const [phone, setPhone] = useState(user?.phone || '')
   const [address, setAddress] = useState('')
   const [notes, setNotes] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
   const navigate = useNavigate()
-  const { user } = useAuth()
   const { addNotification } = useNotifications()
-  const { getPrice } = usePricing()
-  const products = getProducts()
-  const submit = (event) => {
+  const submit = async (event) => {
     event.preventDefault()
     if (!items.length) { toast.error('السلة فارغة'); return }
+    if (!pricingReady) { toast.error('تعذر تأكيد أسعار المنتجات الحالية. حدّث السلة أو تواصل مع الإدارة.'); return }
+    if (customerName.trim().length < 2) { toast.error('يرجى كتابة اسم العميل'); return }
+    if (phone.trim().length < 8) { toast.error('يرجى كتابة رقم هاتف صحيح'); return }
     if (address.trim().length < 8) { toast.error('يرجى إدخال عنوان توصيل كامل'); return }
-    const order = { id:`ORD-${Date.now()}`, clientId:user.id, clientName:user.name, status:'pending', total, createdAt:new Date().toISOString().slice(0,10), address, notes, items:items.map((item)=>({productId:item.id,name:item.name,quantity:item.quantity,unitPrice:getPrice(products.find((product)=>product.id===item.id)||item)})) }
-    const orders = JSON.parse(localStorage.getItem('nour_orders') || 'null') || mockOrders
-    localStorage.setItem('nour_orders', JSON.stringify([order,...orders]))
-    clear(); addNotification(`طلب جديد من ${user.name}`, { audience: 'admin' }); toast.success('تم إرسال طلبك بنجاح'); navigate('/orders')
+    setIsSubmitting(true)
+    try {
+      const savedOrder = hasRemoteApi
+        ? (await api.post('/orders', {
+          customer: { name: customerName.trim(), phone: phone.trim() },
+          address: address.trim(),
+          notes: notes.trim(),
+          items: items.map((item) => ({ productId: item.id, quantity: item.quantity })),
+        })).data
+        : null
+      const order = savedOrder || {
+        id: `ORD-${Date.now()}`,
+        clientId: user.id,
+        clientName: customerName.trim(),
+        phone: phone.trim(),
+        email: user.email,
+        status: 'pending',
+        total,
+        createdAt: new Date().toISOString().slice(0,10),
+        address: address.trim(),
+        notes: notes.trim(),
+        items: items.map((item)=>({productId:item.id,name:item.name,quantity:item.quantity,unitPrice:getItemPrice(item)})),
+      }
+      if (!hasRemoteApi) {
+        const orders = JSON.parse(localStorage.getItem('hm_orders') || 'null') || mockOrders
+        localStorage.setItem('hm_orders', JSON.stringify([order,...orders]))
+      }
+      clear()
+      if (!hasRemoteApi) await addNotification(`طلب جديد من ${customerName.trim()}`, { audience: 'admin' })
+      toast.success(savedOrder?.wooOrderId ? 'تم إرسال الطلب وحفظه في المتجر بنجاح' : 'تم تسجيل طلبك بنجاح')
+      navigate('/orders')
+    } catch (error) {
+      console.error('Order submission failed:', error)
+      toast.error(error.response?.data?.message || 'تعذر إرسال الطلب. لم يتم تسجيله، حاول مرة أخرى.')
+    } finally {
+      setIsSubmitting(false)
+    }
   }
   return <section className="checkout-enter mx-auto max-w-2xl">
     <header className="mb-6 flex items-center gap-4 rounded-2xl bg-gradient-to-l from-primary/15 to-white p-5">
@@ -63,25 +100,44 @@ export function CheckoutPage() {
     </header>
     <div className="mb-4 flex items-center gap-3 text-sm text-gray-500"><span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-white">١</span><span className="font-bold text-ink">بيانات التوصيل</span><span className="h-px flex-1 bg-gray-200" /><span className="flex h-8 w-8 items-center justify-center rounded-full bg-gray-100">٢</span><span>تأكيد الطلب</span></div>
     <form onSubmit={submit} className="space-y-4 rounded-2xl bg-white p-6 shadow-soft">
-      <label className="block text-sm font-bold">عنوان التوصيل<textarea value={address} onChange={(e)=>setAddress(e.target.value)} rows="3" required className="mt-2 w-full rounded-xl border p-3 font-normal" placeholder="المدينة، المنطقة، الشارع، رقم العقار..." /></label>
-      <label className="block text-sm font-bold">ملاحظات إضافية (اختياري)<textarea value={notes} onChange={(e)=>setNotes(e.target.value)} rows="2" className="mt-2 w-full rounded-xl border p-3 font-normal" /></label>
-      <div className="flex justify-between border-t pt-4 font-bold"><span>الإجمالي</span><span>{formatCurrency(total)}</span></div><button className="w-full rounded-xl bg-primary p-3 font-bold text-white transition hover:bg-primary-dark">تأكيد الطلب</button>
+      {!hasRemoteApi&&<p role="status" className="rounded-xl bg-amber-50 p-3 text-sm leading-6 text-amber-800">الموقع يعمل حالياً بوضع تجريبي؛ الطلبات هنا لا تُرسل إلى WooCommerce حتى يتم إعداد وربط الخادم المركزي.</p>}
+      <label className="block text-sm font-bold">اسم العميل<input type="text" autoComplete="name" value={customerName} onChange={(e)=>setCustomerName(e.target.value)} minLength="2" maxLength="120" required className="mt-2 w-full rounded-xl border p-3 font-normal" placeholder="الاسم بالكامل" /></label>
+      <label className="block text-sm font-bold">رقم الهاتف<input type="tel" inputMode="tel" autoComplete="tel" value={phone} onChange={(e)=>setPhone(e.target.value)} minLength="8" maxLength="24" required className="mt-2 w-full rounded-xl border p-3 text-left font-normal" dir="ltr" placeholder="01xxxxxxxxx" /></label>
+      <label className="block text-sm font-bold">عنوان التوصيل<textarea value={address} onChange={(e)=>setAddress(e.target.value)} rows="3" minLength="8" maxLength="500" required autoComplete="street-address" className="mt-2 w-full rounded-xl border p-3 font-normal" placeholder="المحافظة، المدينة، المنطقة، الشارع، رقم العقار..." /></label>
+      <label className="block text-sm font-bold">ملاحظات إضافية (اختياري)<textarea value={notes} onChange={(e)=>setNotes(e.target.value)} rows="2" maxLength="1000" className="mt-2 w-full rounded-xl border p-3 font-normal" /></label>
+      <div className="flex justify-between border-t pt-4 font-bold"><span>الإجمالي</span><span>{formatCurrency(total)}</span></div><button disabled={isSubmitting} className="w-full rounded-xl bg-primary p-3 font-bold text-white transition hover:bg-primary-dark disabled:cursor-wait disabled:opacity-60">{isSubmitting?'جارٍ إرسال الطلب...':'تأكيد الطلب'}</button>
     </form>
   </section>
 }
 
 export function OrdersPage() {
   const { user } = useAuth()
-  const orders = (JSON.parse(localStorage.getItem('nour_orders') || 'null') || mockOrders).filter((order) => order.clientId === user.id)
+  const { data: remoteOrders = [], isLoading, error } = useQuery({
+    queryKey: ['orders', user.id],
+    queryFn: async () => (await api.get('/orders')).data,
+    enabled: hasRemoteApi,
+  })
+  const orders = hasRemoteApi
+    ? remoteOrders
+    : (JSON.parse(localStorage.getItem('hm_orders') || 'null') || mockOrders).filter((order) => order.clientId === user.id)
+  if (isLoading) return <p className="rounded-xl bg-white p-6 text-center">جارٍ تحميل الطلبات...</p>
+  if (error) return <p role="alert" className="rounded-xl bg-rose-50 p-4 text-rose-700">تعذر تحميل الطلبات. حاول تحديث الصفحة.</p>
   return <section><h1 className="mb-6 text-2xl font-extrabold">طلباتي</h1>{orders.length ? <div className="overflow-x-auto rounded-2xl bg-white shadow-soft"><table className="w-full text-right text-sm"><thead className="bg-gray-50"><tr>{['رقم الطلب','التاريخ','الحالة','الإجمالي','المنتجات','الفاتورة'].map((x)=><th key={x} className="p-4">{x}</th>)}</tr></thead><tbody>{orders.map((order)=><tr key={order.id} className="border-t"><td className="p-4 font-bold">{order.id}</td><td className="p-4">{order.createdAt}</td><td className="p-4">{statuses[order.status] || order.status}</td><td className="p-4">{formatCurrency(order.total)}</td><td className="p-4">{order.items?.length || 0}</td><td className="p-4">{['confirmed','shipped','delivered'].includes(order.status) ? <Link className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-primary/10 px-3 py-2 font-bold text-primary-dark" to={`/orders/${order.id}/invoice`}><FileDown size={15}/>عرض الفاتورة</Link> : <span className="text-xs text-gray-400">بعد تأكيد الطلب</span>}</td></tr>)}</tbody></table></div> : <div className="rounded-xl bg-white p-10 text-center text-gray-500">لا توجد طلبات حتى الآن.</div>}</section>
 }
 
 export function InvoicePage() {
   const { orderId } = useParams()
   const { user } = useAuth()
-  const orders = JSON.parse(localStorage.getItem('nour_orders') || 'null') || mockOrders
+  const { data: remoteOrders = [], isLoading, error } = useQuery({
+    queryKey: ['orders', user.id],
+    queryFn: async () => (await api.get('/orders')).data,
+    enabled: hasRemoteApi,
+  })
+  const orders = hasRemoteApi ? remoteOrders : (JSON.parse(localStorage.getItem('hm_orders') || 'null') || mockOrders)
   const order = orders.find((item) => item.id === orderId && item.clientId === user.id)
-  const canInvoice = order && ['confirmed', 'shipped', 'delivered'].includes(order.status)
+  const canInvoice = order && ['confirmed','shipped','delivered'].includes(order.status)
+  if (isLoading) return <p className="rounded-xl bg-white p-6 text-center">جارٍ تحميل الفاتورة...</p>
+  if (error) return <p role="alert" className="rounded-xl bg-rose-50 p-4 text-rose-700">تعذر تحميل الفاتورة. حاول تحديث الصفحة.</p>
   if (!canInvoice) return <section className="rounded-2xl bg-white p-10 text-center shadow-soft"><h1 className="text-xl font-bold">الفاتورة غير متاحة حالياً</h1><p className="mt-2 text-sm text-gray-500">ستظهر الفاتورة بعد تأكيد الطلب.</p><Link className="mt-5 inline-flex rounded-xl bg-primary px-5 py-3 font-bold text-white" to="/orders">العودة إلى طلباتي</Link></section>
   const invoiceNumber = order.invoiceNumber || `INV-${order.id}`
   const orderItems = order.items || []
@@ -106,18 +162,20 @@ export function ProfilePage() {
 }
 
 export function FavoritesPage() {
-  const [ids, setIds] = useState(()=>JSON.parse(localStorage.getItem('nour_favorites') || '[]'))
-  const {data:seed=[]}=useQuery({queryKey:['products'],queryFn:mockApi.products})
+  const [ids, setIds] = useState(()=>JSON.parse(localStorage.getItem('hm_favorites') || '[]'))
+  const {user}=useAuth()
+  const {data:seed=[]}=useQuery({queryKey:productQueryKey(user),queryFn:mockApi.products,refetchInterval:hasRemoteApi?30_000:false})
   const products = getProducts(seed).filter((item)=>item.published&&ids.includes(item.id))
-  const remove = (id)=>{const next=ids.filter((item)=>item!==id);setIds(next);localStorage.setItem('nour_favorites',JSON.stringify(next))}
+  const remove = (id)=>{const next=ids.filter((item)=>item!==id);setIds(next);localStorage.setItem('hm_favorites',JSON.stringify(next))}
   return <section><h1 className="mb-6 text-2xl font-extrabold">المفضلة</h1>{products.length ? <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">{products.map((product)=><ProductCard key={product.id} product={product} favorite onFavorite={remove}/>)}</div> : <p className="rounded-xl bg-white p-8 text-center text-gray-500">لم تضف منتجات للمفضلة بعد.</p>}</section>
 }
 
 export function ProductDetailPage() {
   const { productId }=useParams()
+  const {user}=useAuth()
   const [imageIndex,setImageIndex]=useState(0)
   useEffect(() => { window.scrollTo(0, 0) }, [productId])
-  const {data:seed=[],isLoading}=useQuery({queryKey:['products'],queryFn:mockApi.products})
+  const {data:seed=[],isLoading}=useQuery({queryKey:productQueryKey(user),queryFn:mockApi.products,refetchInterval:hasRemoteApi?30_000:false})
   const product=getProducts(seed).find(item=>item.id===productId&&item.published)
   const {getPrice}=usePricing()
   const {add}=useCart()
@@ -126,8 +184,8 @@ export function ProductDetailPage() {
   return <div className="space-y-6">
     <section className="grid gap-7 rounded-2xl bg-white p-5 shadow-soft md:grid-cols-2 md:p-8">
       <div className="relative mx-auto aspect-square w-full max-w-[420px] overflow-hidden rounded-2xl bg-gray-50">
-        <ProductImage src={product.images[imageIndex]} alt={product.name} className="h-full w-full object-contain p-4"/>
-        {product.images.length>1&&<><button onClick={()=>setImageIndex((imageIndex+product.images.length-1)%product.images.length)} aria-label="الصورة السابقة" className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-white/90 p-2 shadow"><ChevronRight size={20}/></button><button onClick={()=>setImageIndex((imageIndex+1)%product.images.length)} aria-label="الصورة التالية" className="absolute left-3 top-1/2 -translate-y-1/2 rounded-full bg-white/90 p-2 shadow"><ChevronLeft size={20}/></button><div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 gap-1">{product.images.map((image,index)=><button key={image} aria-label={`الصورة ${index+1}`} onClick={()=>setImageIndex(index)} className={`h-2 w-2 rounded-full ${index===imageIndex?'bg-primary':'bg-white'}`}/>)}</div></>}
+        <ProductImage src={product.images?.[imageIndex]} alt={product.name} className="h-full w-full object-cover p-4"/>
+        {(product.images || []).length>1&&<><button onClick={()=>setImageIndex((imageIndex+(product.images.length-1))%product.images.length)} aria-label="الصورة السابقة" className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-white/90 p-2 shadow"><ChevronRight size={20}/></button><button onClick={()=>setImageIndex((imageIndex+1)%product.images.length)} aria-label="الصورة التالية" className="absolute left-3 top-1/2 -translate-y-1/2 rounded-full bg-white/90 p-2 shadow"><ChevronLeft size={20}/></button><div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 gap-1">{product.images.map((image,index)=><button key={image} aria-label={`الصورة ${index+1}`} onClick={()=>setImageIndex(index)} className={`h-2 w-2 rounded-full ${index===imageIndex?'bg-primary':'bg-white'}`}/>)}</div></>}
       </div>
       <div className="flex flex-col justify-center"><p className="text-sm font-bold text-primary">{product.category}</p><h1 className="mt-2 text-3xl font-extrabold">{product.name}</h1><div className="mt-6 space-y-2"><p className="text-xl font-extrabold">{formatCurrency(getPrice(product))} <span className="text-sm font-normal text-gray-500">سعر القطعة</span></p><p className="text-sm text-gray-500">{formatCurrency(product.consumerPrice)} سعر المستهلك</p></div><p className={`mt-4 text-sm ${product.stock!==null&&product.stock<5?'text-amber-700':'text-emerald-700'}`}>{getStockLabel(product)}</p><button disabled={isOutOfStock(product)} onClick={()=>{add(product);toast.success('تمت إضافة المنتج إلى السلة')}} className="mt-6 rounded-xl bg-primary px-5 py-3 font-bold text-white hover:bg-primary-dark disabled:bg-gray-300">أضف إلى السلة</button></div>
     </section>
@@ -138,7 +196,7 @@ export function ProductDetailPage() {
 export function ExportPricesPage() {
   const { user }=useAuth()
   const { getPrice }=usePricing()
-  const {data:seed=[],isLoading}=useQuery({queryKey:['products'],queryFn:mockApi.products})
+  const {data:seed=[],isLoading}=useQuery({queryKey:productQueryKey(user),queryFn:mockApi.products,refetchInterval:hasRemoteApi?30_000:false})
   const [exportingPdf,setExportingPdf]=useState(false)
   const [pdfProgress,setPdfProgress]=useState(0)
   const [pdfDownloadUrl,setPdfDownloadUrl]=useState(null)

@@ -1,5 +1,7 @@
 import axios from 'axios'
 
+export const hasRemoteApi = Boolean(import.meta.env.VITE_API_URL)
+
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || '/api',
   timeout: 15000,
@@ -7,7 +9,7 @@ const api = axios.create({
 })
 
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('nour_token')
+  const token = localStorage.getItem('hm_token')
   if (token) config.headers.Authorization = `Bearer ${token}`
   return config
 })

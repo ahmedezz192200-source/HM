@@ -9,19 +9,22 @@ import { PricingProvider } from './context/PricingContext'
 import { CartProvider } from './context/CartContext'
 import { NotificationProvider } from './context/NotificationContext'
 import { CATEGORIES } from './constants/categories'
+import './utils/migrateLegacyStorage'
 import './index.css'
 
 const catalogVersion = 'csv-2026-10-29-v1'
-if (localStorage.getItem('nour_catalog_version') !== catalogVersion) {
-  localStorage.removeItem('nour_products')
-  localStorage.removeItem('nour_cart')
-  localStorage.removeItem('nour_favorites')
-  localStorage.removeItem('nour_compare')
+if (localStorage.getItem('hm_catalog_version') !== catalogVersion) {
+  localStorage.removeItem('hm_products')
+  localStorage.removeItem('hm_cart')
+  localStorage.removeItem('hm_favorites')
+  localStorage.removeItem('hm_compare')
   const categories = [...new Set([
     ...CATEGORIES.filter((category) => category !== 'جميع المنتجات'),
   ])]
-  localStorage.setItem('nour_categories', JSON.stringify(categories))
-  localStorage.setItem('nour_catalog_version', catalogVersion)
+  if (localStorage.getItem('hm_categories') === null) {
+    localStorage.setItem('hm_categories', JSON.stringify(categories))
+  }
+  localStorage.setItem('hm_catalog_version', catalogVersion)
 }
 
 const queryClient = new QueryClient({
